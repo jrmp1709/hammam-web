@@ -1521,6 +1521,11 @@ h4{font-family:'Montserrat',sans-serif}
 .xl td .xpar>select.xc{flex:1 1 auto;width:auto;min-width:96px}
 .xl td .xpar>input.xc{flex:0 0 auto;border-left:1px solid #E4E2D8;text-align:right}
 .xl td .xpar>span{flex:0 0 auto;white-space:nowrap}
+
+/* borde de cada título de columna para agrandarla o achicarla arrastrando (como en Excel) */
+.xl .hdr th .xres{position:absolute;top:0;right:0;width:10px;height:100%;cursor:col-resize;z-index:6;touch-action:none}
+.xl .hdr th .xres:hover,body.xres-on .xl .hdr th .xres:hover{background:rgba(255,255,255,.35)}
+body.xres-on,body.xres-on *{cursor:col-resize!important;user-select:none!important}
 </style>
 </head>
 <body>
@@ -1982,7 +1987,7 @@ function vaciarDatos(){
  S.bar.ventas={};S.bar.pedidos=[];S.bar.compras=[];S.bar.conteo={};S.mant={piscina:[],temps:[],limpieza:{},incid:[]};
  (S.insumos||[]).forEach(x=>x.base=null);((S.invH||{}).items||[]).forEach(it=>it.base=null);if(S.inv)S.inv.base={};
  S.toallas.lav=0;Object.keys(S.zonas||{}).forEach(z=>S.zonas[z]={a:0,n:0});[S.inv,S.invH,S.invIns].forEach(x=>{if(x){x.desde=HOY;x.ing={}}});
- try{const o=JSON.parse(localStorage.getItem('hammam-demo')||'null');if(o&&o.cfg)S.cfg={...S.cfg,...o.cfg}}catch(e){}}
+ try{const o=leerLocal('hammam-demo');if(o&&o.cfg)S.cfg={...S.cfg,...o.cfg}}catch(e){}}
 const AREAS=['Vestidores de damas','Vestidores de varones','Duchas','Sauna seco','Cámara de vapor','Borde de piscina','Baños','Zona de masajes','Bar y lounge'];
 const RONDAS=['15:00','17:00','19:00','21:00','Cierre'];
 
@@ -2081,9 +2086,51 @@ const KEY=DEMO?'hammam-demo':'hammam-datos';
 /* lo que se configura una sola vez (Google, pagos) no se pierde cuando el panel de ejemplo se renueva cada día */
 const KEY_FIJA=KEY+'-ajustes';
 function guardarFija(){try{localStorage.setItem(KEY_FIJA,JSON.stringify({gcal:S.cfg.gcal||null,pagos:S.cfg.pagos||null}))}catch(e){}}
-function cfgFija(){try{const viejo=()=>{const o=JSON.parse(localStorage.getItem(KEY)||'null');return o&&o.cfg?{gcal:o.cfg.gcal,pagos:o.cfg.pagos}:null};const f=JSON.parse(localStorage.getItem(KEY_FIJA)||localStorage.getItem('hammam-demo-ajustes')||'null')||viejo();if(!f)return;['gcal','pagos'].forEach(k=>{const v=f[k];if(v&&typeof v==='object'&&!Object.values(S.cfg[k]||{}).some(Boolean))S.cfg[k]=v})}catch(e){}}
-function save(){INI_MEMO.clear();if(typeof gcalSync==='function')gcalSync();guardarFija();if(typeof respaldoProgramar==='function')respaldoProgramar();if(typeof syncProgramar==='function')syncProgramar();try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){toast('El navegador no tiene espacio para guardar todo. Exporta y reinicia la demo.')}}
-function load(){try{const t=localStorage.getItem(KEY);if(t){const o=JSON.parse(t);if(o&&(DEMO?o.v===VERSION&&(o.dia===HOY||o.importado):!!o.v)){o.v=VERSION;return o}}}catch(e){}return null}
+function cfgFija(){try{const viejo=()=>{const o=leerCopia();return o&&o.cfg?{gcal:o.cfg.gcal,pagos:o.cfg.pagos}:null};const f=JSON.parse(localStorage.getItem(KEY_FIJA)||localStorage.getItem('hammam-demo-ajustes')||'null')||viejo();if(!f)return;['gcal','pagos'].forEach(k=>{const v=f[k];if(v&&typeof v==='object'&&!Object.values(S.cfg[k]||{}).some(Boolean))S.cfg[k]=v})}catch(e){}}
+/* copia local en este navegador. Se escribe al instante y en el formato de siempre mientras quepa (unos 5 MB por página).
+   Si no cabe, va comprimida en otra clave (KEY+'-z'), que las versiones anteriores no leen ni pisan: LZW sobre UTF-8, con códigos
+   de 15 bits guardados como caracteres seguros, sin surrogates. */
+const LZ_MARCA='\u0001lzw1:',LZ_MAX=32768,KEY_Z=KEY+'-z';let LOCAL_AVISO=false,LOCAL_ZULT='',LOCAL_ZOK=false,LOCAL_NOCABE=0;
+function lzComprimir(s){const b=new TextEncoder().encode(s),n=b.length;if(!n)return '';const out=new Uint16Array(n),HS=1<<17,M=HS-1,hk=new Int32Array(HS).fill(-1),hv=new Uint16Array(HS);let o=0,next=256,w=b[0];
+ for(let i=1;i<n;i++){const c=b[i],k=(w<<8)|c;let h=(Math.imul(k,0x9E3779B1)>>>15)&M,v=-1;while(hk[h]!==-1){if(hk[h]===k){v=hv[h];break}h=(h+1)&M}
+  if(v>=0){w=v;continue}out[o++]=w+32;if(next<LZ_MAX){hk[h]=k;hv[h]=next++}else{hk.fill(-1);next=256}w=c}
+ out[o++]=w+32;let r='';for(let i=0;i<o;i+=8192)r+=String.fromCharCode.apply(null,out.subarray(i,Math.min(o,i+8192)));return r}
+function lzDescomprimir(r){const n=r.length;if(!n)return '';const pre=new Int32Array(LZ_MAX),suf=new Uint8Array(LZ_MAX),pri=new Uint8Array(LZ_MAX),lar=new Int32Array(LZ_MAX);
+ for(let i=0;i<256;i++){pre[i]=-1;suf[i]=i;pri[i]=i;lar[i]=1}
+ let buf=new Uint8Array(Math.max(4096,n*6)),p=0;
+ const pon=c=>{const L=lar[c];if(p+L>buf.length){const nb=new Uint8Array(Math.max(buf.length*2,p+L));nb.set(buf.subarray(0,p));buf=nb}let q=p+L-1;while(c>=0){buf[q--]=suf[c];c=pre[c]}p+=L};
+ let next=256,prev=r.charCodeAt(0)-32;if(prev<0||prev>255)throw new Error('copia local dañada');pon(prev);
+ for(let i=1;i<n;i++){const code=r.charCodeAt(i)-32;let first;if(code>=0&&code<next)first=pri[code];else if(code===next)first=pri[prev];else throw new Error('copia local dañada');
+  if(next<LZ_MAX){pre[next]=prev;suf[next]=first;pri[next]=pri[prev];lar[next]=lar[prev]+1;next++}else next=256;
+  pon(code);prev=code}
+ return new TextDecoder().decode(buf.subarray(0,p))}
+const textoLocal=t=>t&&t.startsWith(LZ_MARCA)?lzDescomprimir(t.slice(LZ_MARCA.length)):t;
+function leerLocal(k){try{const t=localStorage.getItem(k);if(!t)return null;const x=textoLocal(t);if(k===KEY_Z)LOCAL_ZULT=x;return JSON.parse(x)}catch(e){return null}}
+/* la copia de este equipo: la normal o, si no cabía, la comprimida */
+const leerCopia=()=>leerLocal(KEY)||leerLocal(KEY_Z);
+function escribirLocal(k,v){try{localStorage.setItem(k,v);return true}catch(e){return false}}
+function quitarLocal(k){try{localStorage.removeItem(k)}catch(e){}}
+function guardarLocal(){let t;try{t=JSON.stringify(S)}catch(e){return}
+ if(!LOCAL_NOCABE||t.length<LOCAL_NOCABE*0.9){if(escribirLocal(KEY,t)){quitarLocal(KEY_Z);LOCAL_ZULT='';LOCAL_NOCABE=0;return}
+  /* sin espacio: primero se libera la copia de la demostración que haya quedado en esta computadora */
+  if(!DEMO){quitarLocal('hammam-demo');quitarLocal('hammam-demo-ajustes');if(escribirLocal(KEY,t)){quitarLocal(KEY_Z);LOCAL_ZULT='';LOCAL_NOCABE=0;return}}
+  LOCAL_NOCABE=t.length}
+ /* no cabe: copia comprimida en su propia clave */
+ if(t===LOCAL_ZULT&&localStorage.getItem(KEY_Z))return;
+ let z=null;try{const c=lzComprimir(t);if(LOCAL_ZOK||lzDescomprimir(c)===t){LOCAL_ZOK=true;z=LZ_MARCA+c}}catch(e){}
+ if(z){quitarLocal(KEY);if(escribirLocal(KEY_Z,z)){LOCAL_ZULT=t;return}}
+ /* ni así: sin copia local (al abrir, el sistema la vuelve a traer del servidor) */
+ quitarLocal(KEY);quitarLocal(KEY_Z);LOCAL_ZULT='';
+ if(!LOCAL_AVISO){LOCAL_AVISO=true;toast(DEMO?'El navegador no tiene espacio para la demostración.':'Esta computadora no tiene espacio para guardar su copia. Los datos sí quedan guardados en el servidor y se cargan al abrir.')}}
+/* otra pestaña de este navegador guardó: se adopta su estado, salvo que sea mucho más chico (una pestaña que arrancó vacía o con
+   una copia vieja). Lo adoptado se compara y se sube como siempre; solo si viene de un «Cargar del servidor» recién hecho
+   en otra pestaña, se toma como ya subido */
+function adoptarPestana(texto){let o;try{o=JSON.parse(textoLocal(texto))}catch(e){return false}if(!o||o.v!==VERSION)return false;
+ const n0=((S&&S.diario)||[]).length,n1=(o.diario||[]).length,c0=((S&&S.clientes)||[]).length,c1=(o.clientes||[]).length;
+ if((n0>50&&n1<n0*0.8)||(c0>50&&c1<c0*0.8))return false;
+ const carga=o.sync&&o.sync.carga,mia=S&&S.sync&&S.sync.carga;S=o;if(carga&&carga!==mia&&typeof SY!=='undefined'&&SY.snap&&typeof aplanar==='function')SY.snap=aplanar();return true}
+function save(){INI_MEMO.clear();if(typeof gcalSync==='function')gcalSync();guardarFija();if(typeof respaldoProgramar==='function')respaldoProgramar();if(typeof syncProgramar==='function')syncProgramar();guardarLocal()}
+function load(){const o=leerCopia();if(o&&(DEMO?o.v===VERSION&&(o.dia===HOY||o.importado):!!o.v)){o.v=VERSION;if(!DEMO){quitarLocal('hammam-demo');quitarLocal('hammam-demo-ajustes')}return o}return null}
 
 /* =================== componentes comunes =================== */
 const ECLS={'reservado':'','en curso':'encurso','atendido':'atendido','no asistió':'noasistio'};
@@ -3023,7 +3070,12 @@ const fDM2=f=>f?f.slice(8,10)+'/'+f.slice(5,7):'';
 const kIn=(key,val,attrs='')=>`<input class="xc" data-cell="${key}" value="${esc(val??'')}" autocomplete="off" ${attrs}>`;
 const kSel=(key,val,opts,label='')=>`<select class="xc" data-cell="${key}" aria-label="${label}"><option value=""></option>${opts.map(o=>{const [v,t]=Array.isArray(o)?o:[o,o];return `<option value="${esc(v)}" ${String(v)===String(val)?'selected':''}>${esc(t)}</option>`}).join('')}${val!==''&&val!=null&&!opts.some(o=>String(Array.isArray(o)?o[0]:o)===String(val))?`<option selected value="${esc(val)}">${esc(val)}</option>`:''}</select>`;
 const ro=v=>`<td class="ro">${v}</td>`;
-function tabla(cols,body,extra=''){return `<div class="lb-sheet ${extra}"><table class="xl" style="width:${36+sum(cols,c=>c[1])}px"><colgroup><col style="width:36px">${cols.map(c=>`<col style="width:${c[1]}px">`).join('')}</colgroup><thead><tr class="hdr"><th class="rn"></th>${cols.map(c=>`<th>${c[0]}</th>`).join('')}</tr></thead><tbody>${body}</tbody></table></div>`}
+/* anchos de columna que cada computadora eligió arrastrando el borde del título (por hoja y columna) */
+let ANCHOS=(()=>{try{return JSON.parse(localStorage.getItem('hammam-anchos')||'{}')||{}}catch(e){return {}}})();
+const anchoK=n=>`${(typeof U!=='undefined'&&U&&U.hoja)||''}|${n}`;
+const anchoDe=c=>{const v=+ANCHOS[anchoK(c[0])];return v>=44?v:c[1]};
+function anchoGuardar(k,w){if(w)ANCHOS[k]=Math.round(w);else delete ANCHOS[k];try{localStorage.setItem('hammam-anchos',JSON.stringify(ANCHOS))}catch(e){}}
+function tabla(cols,body,extra=''){const W=cols.map(anchoDe);return `<div class="lb-sheet ${extra}"><table class="xl" style="width:${36+sum(W,w=>w)}px"><colgroup><col style="width:36px">${W.map(w=>`<col style="width:${w}px">`).join('')}</colgroup><thead><tr class="hdr"><th class="rn"></th>${cols.map(c=>`<th>${c[0]}<span class="xres" data-col="${esc(anchoK(c[0]))}" title="Arrastra para agrandar o achicar la columna. Doble clic: tamaño normal."></span></th>`).join('')}</tr></thead><tbody>${body}</tbody></table></div>`}
 const vacias=(n,cols,start)=>Array.from({length:Math.max(0,n)},(_,i)=>`<tr class="xempty"><th class="rn">${start+i}</th>${cols.map(()=>'<td></td>').join('')}</tr>`).join('');
 const bloque=(titulo,L)=>`<table class="xl lb-blk"><colgroup><col><col style="width:96px"></colgroup>${titulo?`<tr class="hdr"><th colspan="2">${titulo}</th></tr>`:''}${L.map(x=>x?`<tr class="${x[2]||''}"><td class="l">${x[0]}</td><td class="num ${x[2]==='ed'?'':'ro'}">${x[1]}</td></tr>`:'<tr class="gap"><td></td><td></td></tr>').join('')}</table>`;
 const n2=x=>(Math.round((+x||0)*100)/100).toLocaleString('es-PE',{maximumFractionDigits:2});
@@ -3095,7 +3147,7 @@ function celdaInvH(tipo,id,k,v){if(tipo==='ihc'&&id==='new'){(U.nih=U.nih||{})[k
  const it=S.invH.items.find(x=>x.id===id);if(!it)return;if(k==='base'||k==='min')it[k]=+String(v).replace(/\D/g,'')||0;else if(k==='nombre')it.nombre=String(v).trim().toUpperCase()||it.nombre;else it[k]=v}
 
 /* ---------- DIARIO ---------- */
-const D_COLS=[['INGRESO',82],['SALIDA',82],['NOMBRE',188],['DNI / CÓDIGO',104],['TELÉFONO',98],['N° BOLETA',112],['CASILLERO',88],['SERVICIO',162],['COMENTARIOS',140],['EXTRA',176],['BAR',150],['MÉTODO DE PAGO',148],['S/. TOTAL',78]];
+const D_COLS=[['INGRESO',82],['SALIDA',82],['NOMBRE',240],['DNI / CÓDIGO',104],['TELÉFONO',98],['N° BOLETA',112],['CASILLERO',88],['SERVICIO',162],['COMENTARIOS',140],['EXTRA',176],['BAR',150],['MÉTODO DE PAGO',148],['S/. TOTAL',78]];
 function dFila(r,n,f,xc=''){const nueva=!r.id;const k=nueva?'new':r.id;const N=U.nf;const v=fld=>nueva?N[fld]:r[fld];
  const cl=!nueva&&r.dni?clienteDni(r.dni):null;const falta=!nueva&&f===HOY&&r.dni&&!(cl&&cl.consent);
  const horas=+((S.cfg.horario||{}).horas)||4,tarde=!nueva&&f===HOY&&!r.sal&&r.serv!=='EXTRA'&&ahoraMin()-toMin(r.ing)>=horas*60-15;const celV=v('cel')||(cl?cl.cel:'');
@@ -3775,7 +3827,7 @@ async function respaldoLista(){const r=await fetch(urlServ()+'/personal/respaldo
 async function respaldoCargar(eq){const P=cfgP(),clave=P.claveStaff;const r=await fetch(urlServ()+'/personal/respaldo?equipo='+encodeURIComponent(eq),{headers:{'X-Clave':clave}});if(!r.ok)throw new Error('No se encontró la copia.');
  const o=JSON.parse(await ungz(await r.arrayBuffer()));if(!o||!o.cfg||!Array.isArray(o.diario)||!Array.isArray(o.clientes))throw new Error('La copia está incompleta.');
  const g0=S.cfg&&S.cfg.gcal;if(g0&&g0.clave&&!(o.cfg.gcal&&o.cfg.gcal.clave))o.cfg.gcal={...(o.cfg.gcal||{}),...g0};
- S=o;S.v=VERSION;cfgP().claveStaff=clave;gcalBase();RESP_HASH='';arreglosDatos();if(SY.snap)SY.snap=aplanar();SY.propios=true;/* lo que este equipo ya había anotado vuelve desde la sincronización */save();return o}
+ S=o;S.v=VERSION;S.sync={...(S.sync||{}),carga:Date.now()};cfgP().claveStaff=clave;gcalBase();RESP_HASH='';arreglosDatos();if(SY.snap)SY.snap=aplanar();SY.propios=true;/* lo que este equipo ya había anotado vuelve desde la sincronización */save();return o}
 /* al entrar en un equipo sin datos, se carga sola la copia más reciente del servidor */
 let RESP_AUTO=false;
 async function respaldoAuto(){if(RESP_AUTO||!respOk()||S.importado)return;RESP_AUTO=true;/* sin la base del Excel: se carga sola */
@@ -4305,6 +4357,14 @@ function render(){INI_MEMO.clear();const ae=document.activeElement;const key=ae&
  if(U.cons)consMarcarVisto()}
 function setPath(path,val){const p=path.split('.');let o=p[0]==='S'?S:U;for(let i=1;i<p.length-1;i++){if(o[p[i]]==null)o[p[i]]={};o=o[p[i]]}o[p[p.length-1]]=val}
 function refreshValid(){document.querySelectorAll('[data-valid]').forEach(b=>{const f=VALID[b.dataset.valid];if(f)b.disabled=!f()})}
+/* columnas de las hojas: se arrastra el borde derecho del título para agrandarla o achicarla; doble clic, tamaño normal */
+let ARR=null;
+document.addEventListener('pointerdown',e=>{const h=e.target&&e.target.closest&&e.target.closest('.xres');if(!h)return;const th=h.parentElement,tb=th&&th.closest('table');if(!tb)return;const i=[...th.parentElement.children].indexOf(th),col=tb.querySelectorAll('col')[i];if(!col)return;e.preventDefault();
+ ARR={k:h.dataset.col,col,tb,x:e.clientX,w:parseFloat(col.style.width)||th.getBoundingClientRect().width,tw:parseFloat(tb.style.width)||tb.getBoundingClientRect().width,nw:0};document.body.classList.add('xres-on')});
+document.addEventListener('pointermove',e=>{if(!ARR)return;const w=Math.max(44,Math.round(ARR.w+e.clientX-ARR.x));ARR.nw=w;ARR.col.style.width=w+'px';ARR.tb.style.width=Math.round(ARR.tw+w-ARR.w)+'px'});
+const finArrastre=()=>{if(!ARR)return;const a=ARR;ARR=null;document.body.classList.remove('xres-on');if(a.nw&&a.nw!==Math.round(a.w)){anchoGuardar(a.k,a.nw);render()}};
+document.addEventListener('pointerup',finArrastre);document.addEventListener('pointercancel',finArrastre);
+document.addEventListener('dblclick',e=>{const h=e.target&&e.target.closest&&e.target.closest('.xres');if(!h)return;anchoGuardar(h.dataset.col,null);render()});
 document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b||b.disabled)return;const fn=A[b.dataset.a];if(!fn)return;e.preventDefault();fn(b.dataset.v,b);save();render()});
 /* al escribir un DNI, se completan solos el nombre y el celular */
 function autoDni(o,v){const c=clienteDni(v);if(c){if(!o.nombre||o.auto)o.nombre=c.nombre;if(!o.cel||o.auto)o.cel=c.cel||o.cel;o.auto=true}else if(o.auto){o.nombre='';o.cel='';o.auto=false}}
@@ -4338,7 +4398,7 @@ document.addEventListener('scroll',e=>{if(U&&U.cons&&e.target&&e.target.dataset&
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(U.pg){U.pg=null;render();const b=document.querySelector('[data-a="rnext"],[data-a="giftPagar"]');if(b)b.focus();return}if(U.mmenu){U.mmenu=false;render();return}if(U.cons){U.cons.ctx==='ver'?A.consCerrar():A.consCancelar();render();return}if(U.drawer||U.R.dlg){U.drawer=null;U.R.dlg=null;render();return}}
  if(e.key==='Enter'&&e.target&&e.target.dataset&&e.target.dataset.cell&&e.target.tagName==='INPUT'){const t=e.target;e.preventDefault();const k=t.dataset.cell.split('|')[1];const all=[...document.querySelectorAll(`[data-cell$="|${k}"]`)];const nx=all[all.indexOf(t)+1];onField({target:t,type:'change'});if(nx&&!U.focus)U.focus=`[data-cell="${nx.dataset.cell}"]`;setTimeout(render,0);return}
  if(e.key==='Enter'){const t=e.target;if(t&&t.dataset&&t.dataset.enter&&A[t.dataset.enter]){e.preventDefault();onField({target:t,type:'change-silent'});A[t.dataset.enter](t.dataset.k);save();render()}}});
-window.addEventListener('storage',e=>{if(e.key!==KEY||!e.newValue)return;try{const o=JSON.parse(e.newValue);if(o&&o.v===VERSION){const antes=new Set(pedPend().map(b=>b.id));S=o;gcalBase();const nuevos=pedPend().filter(b=>!antes.has(b.id));render();if(nuevos.length&&U.view==='personal'&&U.rol)avisarPedido(nuevos)}}catch(_){}});
+window.addEventListener('storage',e=>{if((e.key!==KEY&&e.key!==KEY_Z)||!e.newValue)return;try{const antes=new Set(pedPend().map(b=>b.id));if(adoptarPestana(e.newValue)){gcalBase();const nuevos=pedPend().filter(b=>!antes.has(b.id));render();if(nuevos.length&&U.view==='personal'&&U.rol)avisarPedido(nuevos)}}catch(_){}});
 setInterval(()=>{document.querySelectorAll('[data-clock]').forEach(el=>el.textContent=h12(ahora()))},20000);
 
 /* =================== inicio =================== */
