@@ -3072,10 +3072,10 @@ const kSel=(key,val,opts,label='')=>`<select class="xc" data-cell="${key}" aria-
 const ro=v=>`<td class="ro">${v}</td>`;
 /* anchos de columna que cada computadora eligió arrastrando el borde del título (por hoja y columna) */
 let ANCHOS=(()=>{try{return JSON.parse(localStorage.getItem('hammam-anchos')||'{}')||{}}catch(e){return {}}})();
-const anchoK=n=>`${(typeof U!=='undefined'&&U&&U.hoja)||''}|${n}`;
-const anchoDe=c=>{const v=+ANCHOS[anchoK(c[0])];return v>=44?v:c[1]};
+const anchoK=(n,t)=>`${(typeof U!=='undefined'&&U&&U.hoja)||''}|${t}|${n}`;
+const anchoDe=(c,t)=>{const v=+ANCHOS[anchoK(c[0],t)];return v>=44?v:c[1]};
 function anchoGuardar(k,w){if(w)ANCHOS[k]=Math.round(w);else delete ANCHOS[k];try{localStorage.setItem('hammam-anchos',JSON.stringify(ANCHOS))}catch(e){}}
-function tabla(cols,body,extra=''){const W=cols.map(anchoDe);return `<div class="lb-sheet ${extra}"><table class="xl" style="width:${36+sum(W,w=>w)}px"><colgroup><col style="width:36px">${W.map(w=>`<col style="width:${w}px">`).join('')}</colgroup><thead><tr class="hdr"><th class="rn"></th>${cols.map(c=>`<th>${c[0]}<span class="xres" data-col="${esc(anchoK(c[0]))}" title="Arrastra para agrandar o achicar la columna. Doble clic: tamaño normal."></span></th>`).join('')}</tr></thead><tbody>${body}</tbody></table></div>`}
+function tabla(cols,body,extra=''){const t0=(cols[0]||[''])[0],W=cols.map(c=>anchoDe(c,t0));return `<div class="lb-sheet ${extra}"><table class="xl" style="width:${36+sum(W,w=>w)}px"><colgroup><col style="width:36px">${W.map(w=>`<col style="width:${w}px">`).join('')}</colgroup><thead><tr class="hdr"><th class="rn"></th>${cols.map(c=>`<th>${c[0]}<span class="xres" data-col="${esc(anchoK(c[0],t0))}" title="Arrastra para agrandar o achicar la columna. Doble clic: tamaño normal."></span></th>`).join('')}</tr></thead><tbody>${body}</tbody></table></div>`}
 const vacias=(n,cols,start)=>Array.from({length:Math.max(0,n)},(_,i)=>`<tr class="xempty"><th class="rn">${start+i}</th>${cols.map(()=>'<td></td>').join('')}</tr>`).join('');
 const bloque=(titulo,L)=>`<table class="xl lb-blk"><colgroup><col><col style="width:96px"></colgroup>${titulo?`<tr class="hdr"><th colspan="2">${titulo}</th></tr>`:''}${L.map(x=>x?`<tr class="${x[2]||''}"><td class="l">${x[0]}</td><td class="num ${x[2]==='ed'?'':'ro'}">${x[1]}</td></tr>`:'<tr class="gap"><td></td><td></td></tr>').join('')}</table>`;
 const n2=x=>(Math.round((+x||0)*100)/100).toLocaleString('es-PE',{maximumFractionDigits:2});
